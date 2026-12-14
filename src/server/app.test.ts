@@ -261,6 +261,27 @@ describe("the protection from a form of an other origin", () => {
 		expect(countAccounts(db, userId)).toBe(1);
 	});
 
+	// Chromium sends a ping of `<a ping>` as a POST with the type `text/ping`
+	// and with the cookie. `POST /api/household` reads no body, thus a ping
+	// from an other subdomain of the same site makes a household.
+	it("refuses a ping of an other subdomain of the same site", async () => {
+		const response = await app.request("/api/household", {
+			method: "POST",
+			headers: {
+				"content-type": "text/ping",
+				cookie,
+				origin: "https://jellyfin.example.com",
+				"sec-fetch-site": "same-site",
+			},
+			body: "PING",
+		});
+
+		expect(response.status).toBe(403);
+		expect(
+			(await getJson<{ household: unknown }>("/api/household")).household,
+		).toBeNull();
+	});
+
 	it("accepts a body of JSON from the same origin", async () => {
 		const response = await app.request("/api/accounts", {
 			method: "POST",
@@ -466,6 +487,14 @@ describe("a path of the API that no route matches", () => {
 		const response = await app.request("/api/nope");
 		expect(response.status).toBe(401);
 	});
+
+	// A line terminator in the path must not skip the middleware of /api/*.
+	for (const encoded of ["%0A", "%0D", "%E2%80%A8", "%E2%80%A9"]) {
+		it(`gives the status 401 with no cookie to a path with ${encoded}`, async () => {
+			const response = await app.request(`/api/nope${encoded}x`);
+			expect(response.status).toBe(401);
+		});
+	}
 });
 
 describe("GET /api/catalogue", () => {
